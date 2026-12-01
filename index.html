@@ -1,0 +1,195 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Kestrel OTC Demo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:#0b1220;color:#edf4ff;font:15px Arial,sans-serif}
+main{max-width:700px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:20px;letter-spacing:2px}
+small,.muted{color:#91a3ba}
+.tag{color:#39d6bd;border:1px solid #276b60;border-radius:20px;padding:7px;font-size:11px}
+.card{background:#121d2e;border:1px solid #26364c;border-radius:15px;padding:16px;margin-bottom:14px}
+h2{font-size:13px;color:#aebfd3;text-transform:uppercase}
+.balance{font-size:32px;font-weight:bold}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{background:#1b293b;border-radius:10px;padding:12px}
+.stat small{display:block}
+.stat strong{display:block;font-size:19px;margin-top:5px}
+input{width:100%;padding:12px;margin:5px 0 12px;background:#0b1727;color:white;border:1px solid #35465c;border-radius:8px;font-size:16px}
+label{font-size:12px;color:#aebfd3}
+button{padding:12px;border:0;border-radius:9px;background:#39d6bd;color:#07151b;font-weight:bold;font-size:14px}
+button.secondary{background:#293c54;color:white}
+button:disabled{opacity:.5}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{flex:1}
+#signal{font-size:27px;font-weight:bold;color:#e9c46a}
+.buy{color:#39d6bd!important}
+.sell{color:#ff7180!important}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:9px 5px;border-bottom:1px solid #29384c}
+.positive{color:#39d6bd}.negative{color:#ff7180}
+.note{font-size:11px;color:#91a3ba;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><h1>↗ KESTREL OTC</h1><small>DEMO SIMULATOR</small></div>
+<span class="tag">SIMULATION ONLY</span>
+</header>
+
+<section class="card">
+<h2>Demo account balance</h2>
+<div class="balance" id="balance">£1,000.00</div>
+<div class="grid" style="margin-top:14px">
+<div class="stat"><small>Net profit/loss</small><strong id="profit">£0.00</strong></div>
+<div class="stat"><small>Win rate</small><strong id="winrate">—</strong></div>
+<div class="stat"><small>Trades</small><strong id="trades">0</strong></div>
+<div class="stat"><small>Recorded candles</small><strong id="candles">0</strong></div>
+</div>
+</section>
+
+<section class="card">
+<h2>Strategy signal</h2>
+<div id="signal">WAITING</div>
+<p class="muted" id="signalnote">Enter at least 10 candles to calculate a sample signal.</p>
+<label>Signal threshold</label>
+<input id="threshold" type="number" value="88" min="1" max="100">
+<label>Virtual stake (£)</label>
+<input id="stake" type="number" value="10" min="0.01" step="0.01">
+<label>Demo payout (%)</label>
+<input id="payout" type="number" value="80" min="1">
+<div class="actions">
+<button id="auto" class="secondary">Auto simulation: OFF</button>
+<button id="reset" class="secondary">Reset demo</button>
+</div>
+<p class="note">The sample signal is educational and is not your original strategy. No broker connection or real trades.</p>
+</section>
+
+<section class="card">
+<h2>Enter one-minute candle</h2>
+<div class="grid">
+<div><label>Open</label><input id="o" type="number" step="any" placeholder="Open price"></div>
+<div><label>High</label><input id="h" type="number" step="any" placeholder="High price"></div>
+<div><label>Low</label><input id="l" type="number" step="any" placeholder="Low price"></div>
+<div><label>Close</label><input id="c" type="number" step="any" placeholder="Close price"></div>
+</div>
+<button id="add">Add candle and evaluate</button>
+<p class="note">Enter consecutive one-minute candles from the same market. When auto simulation is on, a signal is entered at the next candle's open and settled at that candle's close.</p>
+</section>
+
+<section class="card">
+<h2>Virtual position</h2>
+<div class="grid">
+<div class="stat"><small>Status</small><strong id="status">None</strong></div>
+<div class="stat"><small>Last result</small><strong id="lastresult">—</strong></div>
+</div>
+</section>
+
+<section class="card">
+<h2>Trade history</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th>Trade</th><th>Side</th><th>Entry</th><th>Exit</th><th>Result</th><th>P/L</th></tr></thead>
+<tbody id="history"><tr><td colspan="6">No trades yet.</td></tr></tbody>
+</table>
+</div>
+</section>
+<p class="note">Kestrel OTC is an independent demo simulator. It does not connect to Pocket Option, place orders, or guarantee trading results.</p>
+</main>
+
+<script>
+let balance=1000,initial=1000,candles=[],history=[],pending=null,auto=false;
+const $=id=>document.getElementById(id);
+const cash=n=>"£"+n.toFixed(2);
+
+function update(){
+ $("balance").textContent=cash(balance);
+ let net=balance-initial;
+ $("profit").textContent=(net>=0?"+":"")+cash(net);
+ $("profit").className=net>=0?"positive":"negative";
+ let wins=history.filter(t=>t.result==="WIN").length;
+ $("winrate").textContent=history.length?Math.round(wins/history.length*100)+"%":"—";
+ $("trades").textContent=history.length;
+ $("candles").textContent=candles.length;
+ $("status").textContent=pending?"Waiting for next candle":"None";
+ $("lastresult").textContent=history.length?history[0].result:"—";
+ $("history").innerHTML=history.length?history.map((t,i)=>`<tr><td>${history.length-i}</td><td>${t.side}</td><td>${t.entry}</td><td>${t.exit}</td><td>${t.result}</td><td class="${t.pl>=0?"positive":"negative"}">${cash(t.pl)}</td></tr>`).join(""):'<tr><td colspan="6">No trades yet.</td></tr>';
+}
+
+function evaluate(){
+ if(candles.length<10){
+  $("signal").textContent="WAITING";
+  $("signalnote").textContent="Enter at least 10 candles.";
+  return null;
+ }
+ let recent=candles.slice(-5);
+ let earlier=candles.slice(-10,-5);
+ let trend=recent.reduce((s,x)=>s+x.close,0)/5-earlier.reduce((s,x)=>s+x.close,0)/5;
+ let up=recent.filter(x=>x.close>x.open).length;
+ let down=recent.filter(x=>x.close<x.open).length;
+ let last=recent[4],range=last.high-last.low;
+ let body=range?Math.abs(last.close-last.open)/range:0;
+ let side=null;
+ if(trend>0&&up>=4&&last.close>last.open)side="BUY";
+ if(trend<0&&down>=4&&last.close<last.open)side="SELL";
+ let score=side?Math.min(99,75+Math.round(body*20)+Math.min(4,Math.round(Math.abs(trend)/(range||1)*2))):50;
+ if(score<Number($("threshold").value))side=null;
+ $("signal").textContent=side||"WAITING";
+ $("signal").className=side==="BUY"?"buy":side==="SELL"?"sell":"";
+ $("signalnote").textContent=side?`Sample ${side} signal · score ${score}/100`:"No qualifying sample signal.";
+ return side?{side,score}:null;
+}
+
+function settle(candle){
+ if(!pending)return;
+ let win=(pending.side==="BUY"&&candle.close>pending.entry)||(pending.side==="SELL"&&candle.close<pending.entry);
+ let draw=candle.close===pending.entry;
+ let pl=draw?0:win?pending.stake*pending.payout/100:-pending.stake;
+ balance+=pl;
+ history.unshift({side:pending.side,entry:pending.entry,exit:candle.close,result:draw?"DRAW":win?"WIN":"LOSS",pl});
+ pending=null;
+}
+
+$("add").onclick=()=>{
+ let o=Number($("o").value),h=Number($("h").value),l=Number($("l").value),c=Number($("c").value);
+ if(["o","h","l","c"].some(id=>$(id).value.trim()==="")||![o,h,l,c].every(Number.isFinite)||h<Math.max(o,c)||l>Math.min(o,c)||h<l){
+  alert("Please enter valid OHLC candle prices.");return;
+ }
+ let candle={open:o,high:h,low:l,close:c};
+ if(pending)settle(candle);
+ candles.push(candle);
+ let signal=evaluate();
+ if(auto&&signal&&!pending){
+  let stake=Number($("stake").value),payout=Number($("payout").value);
+  if(stake>0&&stake<=balance&&payout>0){
+   pending={side:signal.side,entry:candle.close,stake,payout};
+  }
+ }
+ ["o","h","l","c"].forEach(id=>$(id).value="");
+ update();
+};
+
+$("auto").onclick=()=>{
+ auto=!auto;
+ $("auto").textContent="Auto simulation: "+(auto?"ON":"OFF");
+ $("auto").className=auto?"":"secondary";
+};
+
+$("reset").onclick=()=>{
+ if(!confirm("Reset the demo balance, candles and trade history?"))return;
+ balance=1000;initial=1000;candles=[];history=[];pending=null;
+ $("signal").textContent="WAITING";$("signal").className="";
+ $("signalnote").textContent="Enter at least 10 candles to calculate a sample signal.";
+ update();
+};
+update();
+</script>
+</body>
+</html>
